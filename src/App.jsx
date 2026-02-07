@@ -1,0 +1,470 @@
+// src/App.jsx
+import React, { useState, useMemo, useEffect } from 'react';
+import { initializeApp } from "firebase/app";
+import { 
+  getFirestore, collection, doc, setDoc, deleteDoc, 
+  onSnapshot, query, orderBy, writeBatch, addDoc, serverTimestamp, where, getDocs 
+} from "firebase/firestore";
+import { 
+  getAuth, signInWithEmailAndPassword, onAuthStateChanged, signOut 
+} from "firebase/auth";
+import { 
+  Database, Activity, Search, Trash2, Save, X, 
+  PlusCircle, Edit3, LogOut, ShoppingCart, History,
+  AlertTriangle, CheckCircle, Clock
+} from 'lucide-react';
+
+// --- CONFIGURATION ---
+// PASTE YOUR FIREBASE CONFIG HERE
+const firebaseConfig = {
+  apiKey: "PASTE_API_KEY_HERE",
+  authDomain: "PASTE_AUTH_DOMAIN_HERE",
+  projectId: "PASTE_PROJECT_ID_HERE",
+  storageBucket: "PASTE_STORAGE_BUCKET_HERE",
+  messagingSenderId: "PASTE_SENDER_ID_HERE",
+  appId: "PASTE_APP_ID_HERE"
+};
+
+// Initialize Firebase
+let db, auth;
+try {
+  const app = initializeApp(firebaseConfig);
+  db = getFirestore(app);
+  auth = getAuth(app);
+} catch (e) {
+  console.warn("Firebase config missing. App waiting for config.");
+}
+
+// --- HELPER COMPONENTS ---
+
+const Badge = ({ children, color = "gray" }) => {
+  const colors = {
+    gray: "bg-slate-100 text-slate-600",
+    green: "bg-emerald-100 text-emerald-700",
+    blue: "bg-blue-100 text-blue-700",
+    yellow: "bg-amber-100 text-amber-700",
+    red: "bg-red-100 text-red-700"
+  };
+  return <span className={`px-2 py-1 rounded-md text-xs font-bold uppercase tracking-wider ${colors[color] || colors.gray}`}>{children}</span>;
+};
+
+export default function App() {
+  // --- STATE ---
+  const [user, setUser] = useState(null);
+  const [authLoading, setAuthLoading] = useState(true);
+  const [supplements, setSupplements] = useState([]);
+  const [logs, setLogs] = useState([]); // Stores history for selected item
+  const [dataLoading, setDataLoading] = useState(false);
+  
+  // Login Inputs
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [authError, setAuthError] = useState('');
+
+  // UI State
+  const [activeTab, setActiveTab] = useState('inventory'); // inventory, history
+  const [searchTerm, setSearchTerm] = useState('');
+  const [selectedItem, setSelectedItem] = useState(null);
+  const [filterStatus, setFilterStatus] = useState('All');
+  const [isEditing, setIsEditing] = useState(false);
+  const [editForm, setEditForm] = useState(null);
+  const [viewingHistory, setViewingHistory] = useState(false);
+
+  // --- AUTH ---
+  useEffect(() => {
+    if (!auth) { setAuthLoading(false); return; }
+    const unsubscribe = onAuthStateChanged(auth, (u) => {
+      setUser(u);
+      setAuthLoading(false);
+    });
+    return () => unsubscribe();
+  }, []);
+
+  const handleLogin = async (e) => {
+    e.preventDefault();
+    if (!auth) return;
+    setAuthLoading(true);
+    try {
+      await signInWithEmailAndPassword(auth, email, password);
+    } catch (err) {
+      setAuthError(err.message);
+      setAuthLoading(false);
+    }
+  };
+
+  // --- DATA SYNC ---
+  useEffect(() => {
+    if (!user || !db) return;
+    setDataLoading(true);
+    
+    // Listen to current inventory
+    const ref = collection(db, 'users', user.uid, 'supplements');
+    const q = query(ref, orderBy('name'));
+    
+    const unsub = onSnapshot(q, (snapshot) => {
+      const items = snapshot.docs.map(d => d.data());
+      setSupplements(items);
+      setDataLoading(false);
+    });
+    return () => unsub();
+  }, [user]);
+
+  // Fetch History for a specific item
+  const fetchHistory = async (itemId) => {
+    if (!user || !db) return;
+    const ref = collection(db, 'users', user.uid, 'supplements', itemId.toString(), 'logs');
+    const q = query(ref, orderBy('date', 'desc'));
+    const snap = await getDocs(q);
+    setLogs(snap.docs.map(d => d.data()));
+    setViewingHistory(true);
+  };
+
+  // --- ACTIONS ---
+
+  // 1. SAVE EDIT (With Audit Log)
+  const handleSaveEdit = async () => {
+    if (!user || !db) return;
+    
+    // Detect changes to log them
+    const original = selectedItem;
+    const batch = writeBatch(db);
+    
+    // Ref to main item
+    const itemRef = doc(db, 'users', user.uid, 'supplements', editForm.id.toString());
+    batch.set(itemRef, editForm);
+
+    // Check for Dosage Change
+    if (original.dosage !== editForm.dosage) {
+      const logRef = doc(collection(db, 'users', user.uid, 'supplements', editForm.id.toString(), 'logs'));
+      batch.set(logRef, {
+        type: 'dosage_change',
+        prev: original.dosage,
+        new: editForm.dosage,
+        date: new Date().toISOString(),
+        note: `Changed from ${original.dosage} to ${editForm.dosage}`
+      });
+    }
+
+    // Check for Status Change
+    if (original.status !== editForm.status) {
+      const logRef = doc(collection(db, 'users', user.uid, 'supplements', editForm.id.toString(), 'logs'));
+      batch.set(logRef, {
+        type: 'status_change',
+        prev: original.status,
+        new: editForm.status,
+        date: new Date().toISOString(),
+        note: `Status changed to ${editForm.status}`
+      });
+    }
+
+    await batch.commit();
+    setSelectedItem(editForm);
+    setIsEditing(false);
+  };
+
+  // 2. LOG A PURCHASE (New Feature)
+  const handleRestock = async (item) => {
+    if (!window.confirm(`Log a purchase/restock for ${item.name}?`)) return;
+    
+    const logRef = await addDoc(collection(db, 'users', user.uid, 'supplements', item.id.toString(), 'logs'), {
+      type: 'purchase',
+      vendor: item.vendor,
+      date: new Date().toISOString(),
+      note: 'Restock logged'
+    });
+    alert("Purchase logged to history.");
+  };
+
+  const handleAddNew = async () => {
+    const newId = Date.now(); // Simple ID generation
+    const newItem = {
+      id: newId,
+      name: "New Supplement",
+      status: "Researching",
+      dosage: "TBD",
+      vendor: "",
+      started: new Date().toISOString().split('T')[0]
+    };
+    setEditForm(newItem);
+    setSelectedItem(newItem); // Temporarily set for UI
+    setIsEditing(true);
+  };
+
+  const handleDelete = async (id) => {
+    if(!confirm("Delete permanently? This destroys history too.")) return;
+    await deleteDoc(doc(db, 'users', user.uid, 'supplements', id.toString()));
+    setSelectedItem(null);
+  };
+
+  // --- COMPUTED ---
+  const filteredItems = useMemo(() => {
+    return supplements.filter(s => 
+      (filterStatus === 'All' || s.status === filterStatus) &&
+      (s.name.toLowerCase().includes(searchTerm.toLowerCase()))
+    );
+  }, [supplements, filterStatus, searchTerm]);
+
+  // --- RENDER ---
+
+  if (authLoading) return <div className="p-10 flex justify-center text-slate-500">Initializing Secure Context...</div>;
+
+  // LOGIN VIEW
+  if (!user) {
+    return (
+      <div className="min-h-screen bg-slate-50 flex items-center justify-center p-4">
+        <div className="bg-white p-8 rounded-2xl shadow-xl w-full max-w-md border border-slate-100">
+          <div className="flex items-center gap-3 mb-6">
+            <div className="p-3 bg-blue-600 rounded-lg"><Activity className="text-white" /></div>
+            <h1 className="text-2xl font-bold text-slate-800">Healthspan DB</h1>
+          </div>
+          <form onSubmit={handleLogin} className="space-y-4">
+            <div>
+              <label className="block text-sm font-semibold text-slate-600 mb-1">Email</label>
+              <input type="email" value={email} onChange={e=>setEmail(e.target.value)} 
+                className="w-full p-3 bg-slate-50 border border-slate-200 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none" placeholder="you@example.com" />
+            </div>
+            <div>
+              <label className="block text-sm font-semibold text-slate-600 mb-1">Password</label>
+              <input type="password" value={password} onChange={e=>setPassword(e.target.value)} 
+                className="w-full p-3 bg-slate-50 border border-slate-200 rounded-lg outline-none" placeholder="••••••••" />
+            </div>
+            {authError && <div className="text-red-500 text-sm bg-red-50 p-2 rounded">{authError}</div>}
+            <button type="submit" className="w-full py-3 bg-slate-900 text-white font-bold rounded-lg hover:bg-blue-600 transition-all">Secure Login</button>
+          </form>
+          {(!firebaseConfig.apiKey || firebaseConfig.apiKey.includes("PASTE")) && 
+            <div className="mt-4 p-3 bg-amber-50 text-amber-800 text-xs rounded border border-amber-200">
+              ⚠️ Config Required: Edit App.jsx and paste your Firebase keys.
+            </div>
+          }
+        </div>
+      </div>
+    );
+  }
+
+  // DASHBOARD VIEW
+  return (
+    <div className="flex h-screen bg-slate-50 text-slate-800 overflow-hidden font-sans">
+      
+      {/* SIDEBAR */}
+      <aside className="w-64 bg-slate-900 text-slate-300 flex flex-col shadow-2xl z-10">
+        <div className="p-6 border-b border-slate-800 flex items-center gap-3">
+          <Activity className="text-blue-500" />
+          <span className="font-bold text-white tracking-tight">Healthspan DB</span>
+        </div>
+        
+        <nav className="flex-1 p-4 space-y-2">
+          <button onClick={()=>setActiveTab('inventory')} 
+            className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl transition-all ${activeTab === 'inventory' ? 'bg-blue-600 text-white shadow-lg' : 'hover:bg-slate-800'}`}>
+            <Database size={18} /> Inventory
+          </button>
+          
+          <div className="pt-4 pb-2 pl-4 text-xs font-bold uppercase text-slate-600 tracking-wider">Stats</div>
+          <div className="px-4 py-2 flex justify-between text-sm">
+            <span>Active Items</span>
+            <span className="text-white font-mono">{supplements.filter(s=>s.status==='Using').length}</span>
+          </div>
+        </nav>
+
+        <div className="p-4 border-t border-slate-800">
+          <div className="flex items-center gap-3 text-xs text-slate-500 mb-3">
+            <div className="w-2 h-2 bg-green-500 rounded-full animate-pulse"></div>
+            Encrypted Connection
+          </div>
+          <button onClick={() => signOut(auth)} className="w-full flex items-center justify-center gap-2 py-2 bg-slate-800 hover:bg-red-900/50 text-slate-400 hover:text-red-400 rounded-lg text-sm transition-colors">
+            <LogOut size={16} /> Sign Out
+          </button>
+        </div>
+      </aside>
+
+      {/* MAIN CONTENT */}
+      <main className="flex-1 flex flex-col overflow-hidden relative">
+        {/* HEADER */}
+        <header className="h-16 bg-white border-b border-slate-200 flex items-center justify-between px-6 shadow-sm z-10">
+          <div className="flex items-center gap-4 w-96">
+            <Search className="text-slate-400" size={20} />
+            <input 
+              type="text" 
+              placeholder="Search supplements, vendors..." 
+              className="bg-transparent outline-none w-full text-sm font-medium text-slate-700"
+              onChange={e => setSearchTerm(e.target.value)}
+            />
+          </div>
+          <button onClick={handleAddNew} className="flex items-center gap-2 bg-slate-900 hover:bg-blue-600 text-white px-4 py-2 rounded-full text-sm font-bold transition-all shadow-lg hover:shadow-blue-500/20">
+            <PlusCircle size={16} /> Add Item
+          </button>
+        </header>
+
+        {/* CONTENT AREA */}
+        <div className="flex-1 overflow-auto p-6">
+          
+          {/* Filters */}
+          <div className="flex gap-2 mb-6 overflow-x-auto pb-2">
+            {['All', 'Using', 'Researching', 'Paused'].map(status => (
+              <button 
+                key={status}
+                onClick={() => setFilterStatus(status)}
+                className={`px-4 py-2 rounded-full text-sm font-bold whitespace-nowrap transition-all ${filterStatus === status ? 'bg-slate-800 text-white shadow-md' : 'bg-white text-slate-500 border border-slate-200 hover:border-blue-400'}`}
+              >
+                {status}
+              </button>
+            ))}
+          </div>
+
+          <div className="flex gap-6 h-full items-start">
+            
+            {/* LEFT: LIST */}
+            <div className="flex-1 bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden flex flex-col min-h-[500px]">
+              <div className="p-4 border-b border-slate-100 bg-slate-50/50 flex text-xs font-bold text-slate-400 uppercase tracking-wider">
+                <div className="w-1/3 pl-2">Name</div>
+                <div className="w-1/4">Status</div>
+                <div className="w-1/4">Dosage</div>
+                <div className="flex-1">Vendor</div>
+              </div>
+              <div className="overflow-auto flex-1">
+                {filteredItems.map(item => (
+                  <div 
+                    key={item.id} 
+                    onClick={() => { setSelectedItem(item); setIsEditing(false); setViewingHistory(false); }}
+                    className={`flex items-center p-4 border-b border-slate-50 cursor-pointer transition-colors ${selectedItem?.id === item.id ? 'bg-blue-50 border-blue-100' : 'hover:bg-slate-50'}`}
+                  >
+                    <div className="w-1/3 pl-2 font-semibold text-slate-700">{item.name}</div>
+                    <div className="w-1/4">
+                      <Badge color={item.status === 'Using' ? 'green' : item.status === 'Paused' ? 'yellow' : 'gray'}>
+                        {item.status}
+                      </Badge>
+                    </div>
+                    <div className="w-1/4 text-sm text-slate-600">{item.dosage || '-'}</div>
+                    <div className="flex-1 text-sm text-slate-500 truncate">{item.vendor}</div>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* RIGHT: DETAIL PANEL */}
+            {selectedItem && (
+              <div className="w-96 bg-white rounded-2xl shadow-xl border border-slate-200 overflow-hidden flex flex-col animate-in slide-in-from-right duration-300">
+                
+                {/* Detail Header */}
+                <div className="p-6 border-b border-slate-100 relative">
+                  <div className="absolute top-4 right-4 flex gap-2">
+                    {!isEditing && (
+                      <button onClick={() => { setEditForm({...selectedItem}); setIsEditing(true); }} className="p-2 hover:bg-slate-100 rounded-full text-slate-400 hover:text-blue-600 transition-colors">
+                        <Edit3 size={18} />
+                      </button>
+                    )}
+                    <button onClick={() => setSelectedItem(null)} className="p-2 hover:bg-slate-100 rounded-full text-slate-400">
+                      <X size={18} />
+                    </button>
+                  </div>
+                  
+                  {isEditing ? (
+                    <input 
+                      value={editForm.name} 
+                      onChange={e => setEditForm({...editForm, name: e.target.value})}
+                      className="text-2xl font-bold text-slate-800 bg-slate-50 border-b-2 border-blue-500 w-full outline-none" 
+                    />
+                  ) : (
+                    <h2 className="text-2xl font-bold text-slate-800 pr-12">{selectedItem.name}</h2>
+                  )}
+                </div>
+
+                {/* EDIT MODE */}
+                {isEditing ? (
+                  <div className="p-6 space-y-4 overflow-auto flex-1">
+                    <div>
+                      <label className="text-xs font-bold text-slate-500 uppercase">Status</label>
+                      <select 
+                        value={editForm.status} 
+                        onChange={e => setEditForm({...editForm, status: e.target.value})}
+                        className="w-full mt-1 p-2 bg-slate-50 rounded border border-slate-200"
+                      >
+                        <option>Using</option>
+                        <option>Researching</option>
+                        <option>Paused</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="text-xs font-bold text-slate-500 uppercase">Dosage</label>
+                      <input className="w-full mt-1 p-2 bg-slate-50 rounded border border-slate-200" 
+                        value={editForm.dosage} onChange={e => setEditForm({...editForm, dosage: e.target.value})} />
+                    </div>
+                    <div>
+                      <label className="text-xs font-bold text-slate-500 uppercase">Vendor</label>
+                      <input className="w-full mt-1 p-2 bg-slate-50 rounded border border-slate-200" 
+                        value={editForm.vendor} onChange={e => setEditForm({...editForm, vendor: e.target.value})} />
+                    </div>
+                    <div className="pt-4 flex gap-2">
+                      <button onClick={handleSaveEdit} className="flex-1 bg-blue-600 text-white py-2 rounded-lg font-bold hover:bg-blue-700">Save Changes</button>
+                      {editForm.id && <button onClick={() => handleDelete(editForm.id)} className="px-4 py-2 border border-red-200 text-red-500 rounded-lg hover:bg-red-50"><Trash2 size={18} /></button>}
+                    </div>
+                  </div>
+                ) : (
+                  /* READ MODE */
+                  <div className="flex flex-col h-full">
+                    <div className="p-6 space-y-6 overflow-auto">
+                      
+                      {/* Quick Actions */}
+                      <div className="flex gap-2">
+                         <button onClick={() => handleRestock(selectedItem)} 
+                            className="flex-1 flex items-center justify-center gap-2 py-2 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 rounded-lg border border-emerald-200 text-sm font-bold transition-colors">
+                            <ShoppingCart size={16} /> Log Restock
+                         </button>
+                         <button onClick={() => fetchHistory(selectedItem.id)} 
+                            className="px-3 py-2 bg-slate-50 text-slate-600 hover:bg-slate-100 rounded-lg border border-slate-200 text-sm font-bold transition-colors">
+                            <History size={16} />
+                         </button>
+                      </div>
+
+                      {/* Main Details */}
+                      <div className="grid grid-cols-2 gap-4">
+                        <div className="p-3 bg-slate-50 rounded-xl">
+                          <div className="text-xs text-slate-400 font-bold uppercase mb-1">Dosage</div>
+                          <div className="font-semibold text-slate-800">{selectedItem.dosage}</div>
+                        </div>
+                        <div className="p-3 bg-slate-50 rounded-xl">
+                          <div className="text-xs text-slate-400 font-bold uppercase mb-1">Frequency</div>
+                          <div className="font-semibold text-slate-800">{selectedItem.timing || 'Daily'}</div>
+                        </div>
+                      </div>
+
+                      <div>
+                        <div className="text-xs text-slate-400 font-bold uppercase mb-1">Vendor</div>
+                        <div className="font-medium text-blue-600 flex items-center gap-1">
+                          {selectedItem.vendor || 'Unknown'}
+                        </div>
+                      </div>
+
+                      {/* HISTORY VIEW OVERLAY */}
+                      {viewingHistory && (
+                        <div className="mt-4 border-t border-slate-100 pt-4">
+                           <div className="flex justify-between items-center mb-2">
+                             <h3 className="font-bold text-slate-800">History Log</h3>
+                             <button onClick={() => setViewingHistory(false)} className="text-xs text-blue-500">Close</button>
+                           </div>
+                           <div className="space-y-3 max-h-48 overflow-auto pr-2">
+                             {logs.length === 0 && <div className="text-sm text-slate-400 italic">No history found.</div>}
+                             {logs.map((log, i) => (
+                               <div key={i} className="text-sm border-l-2 border-slate-200 pl-3 py-1">
+                                 <div className="text-xs text-slate-400">{new Date(log.date).toLocaleDateString()}</div>
+                                 <div className="font-medium text-slate-700">
+                                   {log.type === 'purchase' && <span className="text-emerald-600 flex items-center gap-1"><ShoppingCart size={12}/> Restocked</span>}
+                                   {log.type === 'dosage_change' && <span className="text-blue-600 flex items-center gap-1"><Activity size={12}/> Dose: {log.prev} → {log.new}</span>}
+                                   {log.type === 'status_change' && <span className="text-amber-600">Status: {log.prev} → {log.new}</span>}
+                                 </div>
+                               </div>
+                             ))}
+                           </div>
+                        </div>
+                      )}
+
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+      </main>
+    </div>
+  );
+}
