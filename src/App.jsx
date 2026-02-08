@@ -17,11 +17,11 @@ import {
 // --- CONFIGURATION ---
 // PASTE YOUR FIREBASE CONFIG HERE
 const firebaseConfig = {
-  apiKey: "PASTE_API_KEY_HERE",
+  apiKey: "AIzaSyAGPXdn3yPf3rIrAxcaee8n6-o8U0db3PM",
   authDomain: "PASTE_AUTH_DOMAIN_HERE",
-  projectId: "PASTE_PROJECT_ID_HERE",
-  storageBucket: "PASTE_STORAGE_BUCKET_HERE",
-  messagingSenderId: "PASTE_SENDER_ID_HERE",
+  projectId: "healthspan-database-manager",
+  storageBucket: "healthspan-database-manager.appspot.com",
+  messagingSenderId: "1071060962369", // This is optional, but good to have
   appId: "PASTE_APP_ID_HERE"
 };
 
