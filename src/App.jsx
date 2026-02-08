@@ -6,7 +6,8 @@ import {
   onSnapshot, query, orderBy, writeBatch, addDoc, serverTimestamp, where, getDocs 
 } from "firebase/firestore";
 import { 
-  getAuth, signInWithEmailAndPassword, onAuthStateChanged, signOut 
+  getAuth, signInWithEmailAndPassword, onAuthStateChanged, signOut, sendPasswordResetEmail,
+  GoogleAuthProvider, signInWithPopup
 } from "firebase/auth";
 import { 
   Database, Activity, Search, Trash2, Save, X, 
@@ -18,7 +19,7 @@ import {
 // PASTE YOUR FIREBASE CONFIG HERE
 const firebaseConfig = {
   apiKey: "AIzaSyAGPXdn3yPf3rIrAxcaee8n6-o8U0db3PM",
-  authDomain: "PASTE_AUTH_DOMAIN_HERE",
+  authDomain: "healthspan-database-manager.firebaseapp.com",
   projectId: "healthspan-database-manager",
   storageBucket: "healthspan-database-manager.appspot.com",
   messagingSenderId: "1071060962369", // This is optional, but good to have
@@ -89,6 +90,29 @@ export default function App() {
     } catch (err) {
       setAuthError(err.message);
       setAuthLoading(false);
+    }
+  };
+
+  const handlePasswordReset = async () => {
+    if (!email) {
+      alert("Please enter your email address in the box above, then click 'Forgot?'.");
+      return;
+    }
+    try {
+      await sendPasswordResetEmail(auth, email);
+      alert("Password reset email sent! Check your inbox.");
+      setAuthError(""); 
+    } catch (err) {
+      setAuthError(err.message);
+    }
+  };
+
+  const handleGoogleLogin = async () => {
+    const provider = new GoogleAuthProvider();
+    try {
+      await signInWithPopup(auth, provider);
+    } catch (err) {
+      setAuthError(err.message);
     }
   };
 
@@ -224,13 +248,26 @@ export default function App() {
                 className="w-full p-3 bg-slate-50 border border-slate-200 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none" placeholder="you@example.com" />
             </div>
             <div>
-              <label className="block text-sm font-semibold text-slate-600 mb-1">Password</label>
+              <div className="flex justify-between items-center mb-1">
+                <label className="block text-sm font-semibold text-slate-600">Password</label>
+                <button type="button" onClick={handlePasswordReset} className="text-xs text-blue-600 hover:underline">Forgot?</button>
+              </div>
               <input type="password" value={password} onChange={e=>setPassword(e.target.value)} 
                 className="w-full p-3 bg-slate-50 border border-slate-200 rounded-lg outline-none" placeholder="••••••••" />
             </div>
             {authError && <div className="text-red-500 text-sm bg-red-50 p-2 rounded">{authError}</div>}
             <button type="submit" className="w-full py-3 bg-slate-900 text-white font-bold rounded-lg hover:bg-blue-600 transition-all">Secure Login</button>
           </form>
+
+          <div className="relative my-6">
+            <div className="absolute inset-0 flex items-center"><div className="w-full border-t border-slate-200"></div></div>
+            <div className="relative flex justify-center text-sm"><span className="px-2 bg-white text-slate-500">Or continue with</span></div>
+          </div>
+
+          <button type="button" onClick={handleGoogleLogin} className="w-full py-3 bg-white border border-slate-300 text-slate-700 font-bold rounded-lg hover:bg-slate-50 transition-all flex items-center justify-center gap-2">
+            <span className="font-bold text-blue-600">G</span> Sign in with Google
+          </button>
+
           {(!firebaseConfig.apiKey || firebaseConfig.apiKey.includes("PASTE")) && 
             <div className="mt-4 p-3 bg-amber-50 text-amber-800 text-xs rounded border border-amber-200">
               ⚠️ Config Required: Edit App.jsx and paste your Firebase keys.
