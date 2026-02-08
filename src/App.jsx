@@ -12,7 +12,7 @@ import {
 import { 
   Database, Activity, Search, Trash2, Save, X, 
   PlusCircle, Edit3, LogOut, ShoppingCart, History,
-  AlertTriangle, CheckCircle, Clock, Menu
+  AlertTriangle, CheckCircle, Clock, Menu, Download, ExternalLink
 } from 'lucide-react';
 
 // --- CONFIGURATION ---
@@ -48,6 +48,16 @@ const Badge = ({ children, color = "gray" }) => {
   };
   return <span className={`px-2 py-1 rounded-md text-xs font-bold uppercase tracking-wider ${colors[color] || colors.gray}`}>{children}</span>;
 };
+
+const TIME_OPTIONS = [
+  "Pre-Breakfast",
+  "With Breakfast",
+  "Pre-Lunch",
+  "With Lunch",
+  "Pre-Dinner",
+  "With Dinner",
+  "At Bedtime"
+];
 
 export default function App() {
   // --- STATE ---
@@ -193,11 +203,33 @@ export default function App() {
     
     const logRef = await addDoc(collection(db, 'users', user.uid, 'supplements', item.id.toString(), 'logs'), {
       type: 'purchase',
-      vendor: item.vendor,
+      vendor: item.productName || item.vendor, // Fallback for legacy data
       date: new Date().toISOString(),
       note: 'Restock logged'
     });
     alert("Purchase logged to history.");
+  };
+
+  // 3. EXPORT TO CSV
+  const handleExportCSV = () => {
+    // 1. Updated Column Order
+    const headers = ["Name", "Alt Names", "Function", "Interactions", "Evidence", "Status", "Dose", "Time(s) of Dose", "Dose/Day", "Product Name", "Product Link"];
+    
+    const rows = supplements.map(s => [
+      s.name, s.altNames || '', s.function || '', s.interactions || '', s.evidence || '', 
+      s.status, s.dosage, (s.timesOfDay || []).join('; '), s.dosePerDay || '', 
+      s.productName || s.vendor || '', s.productLink || ''
+    ].map(field => `"${(field || '').toString().replace(/"/g, '""')}"`).join(',')); // Escape quotes for CSV format
+
+    const csvContent = [headers.join(','), ...rows].join('\n');
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.setAttribute('download', `healthspan_export_${new Date().toISOString().split('T')[0]}.csv`);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
   };
 
   const handleAddNew = async () => {
@@ -207,12 +239,39 @@ export default function App() {
       name: "New Supplement",
       status: "Researching",
       dosage: "TBD",
-      vendor: "",
+      timesOfDay: [], // Array for multiple selections
+      dosePerDay: "",
+      productName: "",
+      productLink: "",
       started: new Date().toISOString().split('T')[0]
     };
     setEditForm(newItem);
     setSelectedItem(newItem); // Temporarily set for UI
     setIsEditing(true);
+  };
+
+  // Helper to calculate Dose/Day based on selections
+  const updateDoseCalculation = (currentDosage, currentTimes) => {
+    const count = currentTimes.length;
+    if (count === 0) return "0";
+    if (count === 1) return currentDosage;
+    return `${count} x ${currentDosage}`;
+  };
+
+  const handleTimeToggle = (time) => {
+    const currentTimes = editForm.timesOfDay || [];
+    let newTimes;
+    if (currentTimes.includes(time)) {
+      newTimes = currentTimes.filter(t => t !== time);
+    } else {
+      newTimes = [...currentTimes, time];
+    }
+    
+    setEditForm({
+      ...editForm,
+      timesOfDay: newTimes,
+      dosePerDay: updateDoseCalculation(editForm.dosage, newTimes)
+    });
   };
 
   const handleDelete = async (id) => {
@@ -338,9 +397,14 @@ export default function App() {
               onChange={e => setSearchTerm(e.target.value)}
             />
           </div>
-          <button onClick={handleAddNew} className="flex items-center gap-2 bg-slate-900 hover:bg-blue-600 text-white px-4 py-2 rounded-full text-sm font-bold transition-all shadow-lg hover:shadow-blue-500/20">
-            <PlusCircle size={16} /> Add Item
-          </button>
+          <div className="flex gap-2">
+            <button onClick={handleExportCSV} className="hidden md:flex items-center gap-2 bg-white border border-slate-200 text-slate-600 hover:bg-slate-50 px-4 py-2 rounded-full text-sm font-bold transition-all">
+              <Download size={16} /> Export CSV
+            </button>
+            <button onClick={handleAddNew} className="flex items-center gap-2 bg-slate-900 hover:bg-blue-600 text-white px-4 py-2 rounded-full text-sm font-bold transition-all shadow-lg hover:shadow-blue-500/20">
+              <PlusCircle size={16} /> <span className="hidden md:inline">Add Item</span>
+            </button>
+          </div>
         </header>
 
         {/* CONTENT AREA */}
@@ -397,7 +461,15 @@ export default function App() {
                 <div className="p-6 border-b border-slate-100 relative">
                   <div className="absolute top-4 right-4 flex gap-2">
                     {!isEditing && (
-                      <button onClick={() => { setEditForm({...selectedItem}); setIsEditing(true); }} className="p-2 hover:bg-slate-100 rounded-full text-slate-400 hover:text-blue-600 transition-colors">
+                      <button onClick={() => { 
+                        // Migration logic for legacy items when opening Edit
+                        setEditForm({
+                          ...selectedItem,
+                          timesOfDay: selectedItem.timesOfDay || (selectedItem.timeOfDay ? [selectedItem.timeOfDay] : []),
+                          productName: selectedItem.productName || selectedItem.vendor || ''
+                        }); 
+                        setIsEditing(true); 
+                      }} className="p-2 hover:bg-slate-100 rounded-full text-slate-400 hover:text-blue-600 transition-colors">
                         <Edit3 size={18} />
                       </button>
                     )}
@@ -435,17 +507,48 @@ export default function App() {
                     <div>
                       <label className="text-xs font-bold text-slate-500 uppercase">Dosage</label>
                       <input className="w-full mt-1 p-2 bg-slate-50 rounded border border-slate-200" 
-                        value={editForm.dosage} onChange={e => setEditForm({...editForm, dosage: e.target.value})} />
+                        value={editForm.dosage} 
+                        onChange={e => setEditForm({
+                          ...editForm, 
+                          dosage: e.target.value,
+                          dosePerDay: updateDoseCalculation(e.target.value, editForm.timesOfDay || [])
+                        })} 
+                      />
                     </div>
+                    
+                    {/* 2. Multi-select Time Dropdown Replacement */}
                     <div>
-                      <label className="text-xs font-bold text-slate-500 uppercase">Time of Dose</label>
-                      <input className="w-full mt-1 p-2 bg-slate-50 rounded border border-slate-200" placeholder="e.g. Morning, Bedtime"
-                        value={editForm.timeOfDay} onChange={e => setEditForm({...editForm, timeOfDay: e.target.value})} />
+                      <label className="text-xs font-bold text-slate-500 uppercase">Time(s) of Dose</label>
+                      <div className="mt-2 grid grid-cols-1 gap-2 bg-slate-50 p-3 rounded border border-slate-200 max-h-40 overflow-y-auto">
+                        {TIME_OPTIONS.map(time => (
+                          <label key={time} className="flex items-center gap-2 text-sm text-slate-700 cursor-pointer hover:text-blue-600">
+                            <input 
+                              type="checkbox" 
+                              checked={(editForm.timesOfDay || []).includes(time)}
+                              onChange={() => handleTimeToggle(time)}
+                              className="rounded text-blue-600 focus:ring-blue-500"
+                            />
+                            {time}
+                          </label>
+                        ))}
+                      </div>
+                      <div className="mt-1 text-xs text-blue-600 font-semibold">
+                        Daily Total: {editForm.dosePerDay || '0'}
+                      </div>
                     </div>
-                    <div>
-                      <label className="text-xs font-bold text-slate-500 uppercase">Vendor</label>
-                      <input className="w-full mt-1 p-2 bg-slate-50 rounded border border-slate-200" 
-                        value={editForm.vendor} onChange={e => setEditForm({...editForm, vendor: e.target.value})} />
+
+                    {/* 3. Product Fields */}
+                    <div className="grid grid-cols-1 gap-2">
+                      <div>
+                        <label className="text-xs font-bold text-slate-500 uppercase">Product Name</label>
+                        <input className="w-full mt-1 p-2 bg-slate-50 rounded border border-slate-200" 
+                          value={editForm.productName} onChange={e => setEditForm({...editForm, productName: e.target.value})} />
+                      </div>
+                      <div>
+                        <label className="text-xs font-bold text-slate-500 uppercase">Product Link (URL)</label>
+                        <input className="w-full mt-1 p-2 bg-slate-50 rounded border border-slate-200 text-sm text-blue-600" placeholder="https://..."
+                          value={editForm.productLink} onChange={e => setEditForm({...editForm, productLink: e.target.value})} />
+                      </div>
                     </div>
                     
                     <div className="pt-4 border-t border-slate-100">
@@ -496,17 +599,28 @@ export default function App() {
                         <div className="p-3 bg-slate-50 rounded-xl">
                           <div className="text-xs text-slate-400 font-bold uppercase mb-1">Dosage</div>
                           <div className="font-semibold text-slate-800">{selectedItem.dosage}</div>
+                          {selectedItem.dosePerDay && <div className="text-xs text-slate-500 mt-1">Daily: {selectedItem.dosePerDay}</div>}
                         </div>
                         <div className="p-3 bg-slate-50 rounded-xl">
                           <div className="text-xs text-slate-400 font-bold uppercase mb-1">Time</div>
-                          <div className="font-semibold text-slate-800">{selectedItem.timeOfDay || 'Anytime'}</div>
+                          <div className="font-semibold text-slate-800 text-sm">
+                            {(selectedItem.timesOfDay && selectedItem.timesOfDay.length > 0) 
+                              ? selectedItem.timesOfDay.join(', ') 
+                              : (selectedItem.timeOfDay || 'Anytime')}
+                          </div>
                         </div>
                       </div>
 
                       <div>
-                        <div className="text-xs text-slate-400 font-bold uppercase mb-1">Vendor</div>
-                        <div className="font-medium text-blue-600 flex items-center gap-1">
-                          {selectedItem.vendor || 'Unknown'}
+                        <div className="text-xs text-slate-400 font-bold uppercase mb-1">Product</div>
+                        <div className="font-medium text-slate-800 flex items-center gap-1">
+                          {selectedItem.productLink ? (
+                            <a href={selectedItem.productLink} target="_blank" rel="noopener noreferrer" className="text-blue-600 hover:underline flex items-center gap-1">
+                              {selectedItem.productName || selectedItem.vendor || 'Link'} <ExternalLink size={12} />
+                            </a>
+                          ) : (
+                            <span>{selectedItem.productName || selectedItem.vendor || 'Unknown'}</span>
+                          )}
                         </div>
                       </div>
 
