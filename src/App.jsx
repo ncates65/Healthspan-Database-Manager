@@ -12,7 +12,7 @@ import {
 import { 
   Database, Activity, Search, Trash2, Save, X, 
   PlusCircle, Edit3, LogOut, ShoppingCart, History,
-  AlertTriangle, CheckCircle, Clock
+  AlertTriangle, CheckCircle, Clock, Menu
 } from 'lucide-react';
 
 // --- CONFIGURATION ---
@@ -70,6 +70,7 @@ export default function App() {
   const [isEditing, setIsEditing] = useState(false);
   const [editForm, setEditForm] = useState(null);
   const [viewingHistory, setViewingHistory] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   // --- AUTH ---
   useEffect(() => {
@@ -281,16 +282,24 @@ export default function App() {
   // DASHBOARD VIEW
   return (
     <div className="flex h-screen bg-slate-50 text-slate-800 overflow-hidden font-sans">
+
+      {/* MOBILE OVERLAY */}
+      {mobileMenuOpen && (
+        <div className="fixed inset-0 bg-black/50 z-20 md:hidden" onClick={() => setMobileMenuOpen(false)} />
+      )}
       
       {/* SIDEBAR */}
-      <aside className="w-64 bg-slate-900 text-slate-300 flex flex-col shadow-2xl z-10">
-        <div className="p-6 border-b border-slate-800 flex items-center gap-3">
+      <aside className={`fixed inset-y-0 left-0 z-30 w-64 bg-slate-900 text-slate-300 flex flex-col shadow-2xl transition-transform duration-300 ease-in-out md:relative md:translate-x-0 ${mobileMenuOpen ? 'translate-x-0' : '-translate-x-full'}`}>
+        <div className="p-6 border-b border-slate-800 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
           <Activity className="text-blue-500" />
           <span className="font-bold text-white tracking-tight">Healthspan DB</span>
+          </div>
+          <button onClick={() => setMobileMenuOpen(false)} className="md:hidden text-slate-500 hover:text-white"><X size={20} /></button>
         </div>
         
         <nav className="flex-1 p-4 space-y-2">
-          <button onClick={()=>setActiveTab('inventory')} 
+          <button onClick={()=>{setActiveTab('inventory'); setMobileMenuOpen(false);}} 
             className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl transition-all ${activeTab === 'inventory' ? 'bg-blue-600 text-white shadow-lg' : 'hover:bg-slate-800'}`}>
             <Database size={18} /> Inventory
           </button>
@@ -316,8 +325,11 @@ export default function App() {
       {/* MAIN CONTENT */}
       <main className="flex-1 flex flex-col overflow-hidden relative">
         {/* HEADER */}
-        <header className="h-16 bg-white border-b border-slate-200 flex items-center justify-between px-6 shadow-sm z-10">
-          <div className="flex items-center gap-4 w-96">
+        <header className="h-16 bg-white border-b border-slate-200 flex items-center justify-between px-4 md:px-6 shadow-sm z-10">
+          <div className="flex items-center gap-4 flex-1 md:w-96 md:flex-none">
+            <button onClick={() => setMobileMenuOpen(true)} className="md:hidden text-slate-500 hover:text-slate-700">
+              <Menu size={24} />
+            </button>
             <Search className="text-slate-400" size={20} />
             <input 
               type="text" 
@@ -379,7 +391,7 @@ export default function App() {
 
             {/* RIGHT: DETAIL PANEL */}
             {selectedItem && (
-              <div className="w-96 bg-white rounded-2xl shadow-xl border border-slate-200 overflow-hidden flex flex-col animate-in slide-in-from-right duration-300">
+              <div className="w-full md:w-96 bg-white rounded-2xl shadow-xl border border-slate-200 overflow-hidden flex flex-col animate-in slide-in-from-right duration-300 absolute inset-0 z-20 md:static">
                 
                 {/* Detail Header */}
                 <div className="p-6 border-b border-slate-100 relative">
@@ -426,10 +438,37 @@ export default function App() {
                         value={editForm.dosage} onChange={e => setEditForm({...editForm, dosage: e.target.value})} />
                     </div>
                     <div>
+                      <label className="text-xs font-bold text-slate-500 uppercase">Time of Dose</label>
+                      <input className="w-full mt-1 p-2 bg-slate-50 rounded border border-slate-200" placeholder="e.g. Morning, Bedtime"
+                        value={editForm.timeOfDay} onChange={e => setEditForm({...editForm, timeOfDay: e.target.value})} />
+                    </div>
+                    <div>
                       <label className="text-xs font-bold text-slate-500 uppercase">Vendor</label>
                       <input className="w-full mt-1 p-2 bg-slate-50 rounded border border-slate-200" 
                         value={editForm.vendor} onChange={e => setEditForm({...editForm, vendor: e.target.value})} />
                     </div>
+                    
+                    <div className="pt-4 border-t border-slate-100">
+                      <label className="text-xs font-bold text-slate-500 uppercase">Function / Purpose</label>
+                      <input className="w-full mt-1 p-2 bg-slate-50 rounded border border-slate-200" placeholder="e.g. Sleep, NAD+ Booster"
+                        value={editForm.function} onChange={e => setEditForm({...editForm, function: e.target.value})} />
+                    </div>
+                    <div>
+                      <label className="text-xs font-bold text-slate-500 uppercase">Evidence / Notes</label>
+                      <textarea className="w-full mt-1 p-2 bg-slate-50 rounded border border-slate-200 text-sm" rows="2" placeholder="e.g. Study X showed 10% increase..."
+                        value={editForm.evidence} onChange={e => setEditForm({...editForm, evidence: e.target.value})} />
+                    </div>
+                    <div>
+                      <label className="text-xs font-bold text-slate-500 uppercase">Interactions</label>
+                      <input className="w-full mt-1 p-2 bg-slate-50 rounded border border-slate-200" placeholder="e.g. Take with fat, Avoid caffeine"
+                        value={editForm.interactions} onChange={e => setEditForm({...editForm, interactions: e.target.value})} />
+                    </div>
+                    <div>
+                      <label className="text-xs font-bold text-slate-500 uppercase">Alternate Names</label>
+                      <input className="w-full mt-1 p-2 bg-slate-50 rounded border border-slate-200" placeholder="e.g. B3, Niacin"
+                        value={editForm.altNames} onChange={e => setEditForm({...editForm, altNames: e.target.value})} />
+                    </div>
+
                     <div className="pt-4 flex gap-2">
                       <button onClick={handleSaveEdit} className="flex-1 bg-blue-600 text-white py-2 rounded-lg font-bold hover:bg-blue-700">Save Changes</button>
                       {editForm.id && <button onClick={() => handleDelete(editForm.id)} className="px-4 py-2 border border-red-200 text-red-500 rounded-lg hover:bg-red-50"><Trash2 size={18} /></button>}
@@ -459,8 +498,8 @@ export default function App() {
                           <div className="font-semibold text-slate-800">{selectedItem.dosage}</div>
                         </div>
                         <div className="p-3 bg-slate-50 rounded-xl">
-                          <div className="text-xs text-slate-400 font-bold uppercase mb-1">Frequency</div>
-                          <div className="font-semibold text-slate-800">{selectedItem.timing || 'Daily'}</div>
+                          <div className="text-xs text-slate-400 font-bold uppercase mb-1">Time</div>
+                          <div className="font-semibold text-slate-800">{selectedItem.timeOfDay || 'Anytime'}</div>
                         </div>
                       </div>
 
@@ -470,6 +509,16 @@ export default function App() {
                           {selectedItem.vendor || 'Unknown'}
                         </div>
                       </div>
+
+                      {(selectedItem.function || selectedItem.evidence || selectedItem.interactions) && (
+                        <div className="border-t border-slate-100 pt-4 space-y-3">
+                          <h3 className="font-bold text-slate-800 text-sm">Clinical Data</h3>
+                          {selectedItem.function && <div><span className="text-xs font-bold text-slate-500 uppercase">Function:</span> <span className="text-sm text-slate-700">{selectedItem.function}</span></div>}
+                          {selectedItem.interactions && <div><span className="text-xs font-bold text-slate-500 uppercase">Interactions:</span> <span className="text-sm text-slate-700">{selectedItem.interactions}</span></div>}
+                          {selectedItem.evidence && <div className="bg-blue-50 p-3 rounded-lg text-sm text-blue-800 italic">"{selectedItem.evidence}"</div>}
+                          {selectedItem.altNames && <div className="text-xs text-slate-400">AKA: {selectedItem.altNames}</div>}
+                        </div>
+                      )}
 
                       {/* HISTORY VIEW OVERLAY */}
                       {viewingHistory && (
