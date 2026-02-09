@@ -1,49 +1,42 @@
-Instructions for Healthspan Database Manager
+# Healthspan Database Manager - Agent Context
 
-## The project this code serves creates a secure, robust web app to track and analyze my purchase, use, and reflections of various healthspan-promoting medicines and supplements. This document outlines the project's purpose, architecture, and development guidelines. It is intended for developers contributing to the project.
+## Project Purpose
+This project creates a secure, robust web app to track and analyze the purchase, use, and reflections of various healthspan-promoting medicines and supplements. It allows the user to manage inventory, track complex dosages, log history, and export data.
 
-## Project Overview
-- **Healthspan Database Manager** is a React + Vite web app for managing supplement inventory and history, using Firebase for authentication and data storage.
-- Main UI logic is in [src/App.jsx](src/App.jsx), entry point is [src/main.jsx](src/main.jsx), and the app is mounted in [index.html](index.html).
-- Tailwind CSS is used for styling, configured via [tailwind.config.js](tailwind.config.js) and [postcss.config.js](postcss.config.js).
+## Tech Stack
+- **Framework:** React + Vite
+- **Styling:** Tailwind CSS
+- **Backend:** Firebase (Firestore & Auth)
+- **Icons:** Lucide React
+
+## Current State & Recent Changes (Continuity)
+- **Mobile Responsiveness:** The app is mobile-friendly. The sidebar is collapsible on mobile (controlled by `mobileMenuOpen` state) and a hamburger menu is available in the header.
+- **Data Structure Update:**
+    -   Migrated from simple `vendor` string to `productName` and `productLink`.
+    -   Migrated from single `timeOfDay` string to `timesOfDay` array for multi-dose support.
+    -   Added `dosePerDay` which is formulaicly calculated based on `dosage` * `timesOfDay.length`.
+- **CSV Export:** A specific export function exists that formats columns in this exact order: Name, Alt Names, Function, Interactions, Evidence, Status, Dose, Time(s) of Dose, Dose/Day, Product Name, Product Link.
 
 ## Architecture & Data Flow
-- **Firebase** is initialized in [src/App.jsx](src/App.jsx). All Firestore and Auth logic is handled directly in this file.
-- User authentication is required; login form is shown if not authenticated.
-- Supplement data is stored per user in Firestore under `users/{uid}/supplements`.
-- Each supplement can have a history log in `users/{uid}/supplements/{supplementId}/logs`.
-- UI state (tabs, filters, editing, history) is managed via React hooks.
+- **Main Logic:** All core logic resides in `src/App.jsx`.
+- **Auth:** Firebase Auth handles user sessions.
+- **Database:** Firestore stores data under `users/{uid}/supplements`.
+    -   Sub-collection: `logs` for history tracking (dosage changes, status changes, restocks).
+- **State:** Managed via React hooks (`useState`, `useEffect`) in `App.jsx`.
+
+## Key Components & Patterns
+- **`TIME_OPTIONS`:** Constant array defining valid dosage times (e.g., "Pre-Breakfast", "With Dinner").
+- **`handleExportCSV`:** Generates the CSV download.
+- **`handleSaveEdit`:** Handles updates and writes audit logs to the sub-collection.
+- **Legacy Support:** The UI handles legacy data (e.g., old `vendor` field) gracefully during display and migration during edits.
 
 ## Developer Workflows
-- **Local development:**
-  - Start dev server: `npm run dev` (uses Vite)
-  - Build for production: `npm run build`
-  - Preview production build: `npm run preview`
-- **Firebase setup:**
-  - You must paste your Firebase config in [src/App.jsx](src/App.jsx) for the app to work.
-- **Styling:**
-  - Tailwind classes are used throughout. Update [tailwind.config.js](tailwind.config.js) if adding new files/components.
-
-## Project-Specific Patterns
-- All business logic (CRUD, history, filtering) is in [src/App.jsx](src/App.jsx).
-- Supplement IDs are generated via `Date.now()` (not UUIDs).
-- History logs are written for dosage/status changes and restocks.
-- No routing: single-page app, all views are conditional renders in [src/App.jsx](src/App.jsx).
-- Icons are from `lucide-react`.
-
-## Integration Points
-- **Firebase:** Only Firestore and Auth are used; no Storage or Functions.
-- **External dependencies:** See [package.json](package.json) for versions.
+- **Run:** `npm run dev`
+- **Build:** `npm run build`
+- **Config:** Firebase config is pasted directly in `src/App.jsx`.
 
 ## Conventions
-- Use React functional components and hooks.
-- Keep all supplement-related logic in [src/App.jsx](src/App.jsx).
 - Use Tailwind for all styling.
-- No tests or custom build steps are present.
-
-## Examples
-- To add a new supplement, use the `handleAddNew` function in [src/App.jsx](src/App.jsx).
-- To log a purchase/restock, use `handleRestock`.
-- To edit a supplement, use `handleSaveEdit`.
-
----
+----
+- Keep components functional and hooks-based.
+- Lucide icons are used for UI elements.
